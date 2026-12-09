@@ -2,7 +2,7 @@
 import math
 
 import numpy as np
-from scipy.stats import expon, triang, uniform
+from scipy.stats import chi2, expon, triang, uniform
 
 from model.rng.transformada_inversa import GeneradorTransformadaInversa, SEMILLA_MAXIMA
 from model.rng.validation import validar_distribucion_inversa
@@ -43,6 +43,28 @@ def generar_variables(datos: dict) -> dict:
         # Replay exacto del mismo flujo: U y X pertenecen a la muestra evaluada.
         uniformes = GeneradorTransformadaInversa(sem).generar_uniformes_01(n)
         muestra = generar(GeneradorTransformadaInversa(sem))
+        # Histograma descriptivo: intervalos de igual ancho y todos los datos.
+        inicio = float(dist.ppf(0))
+        fin = float(dist.ppf(1))
+        if not math.isfinite(fin):
+            fin = max(float(np.max(muestra)), float(dist.ppf(0.999)))
+        bordes_hist = np.linspace(inicio, fin, 31)
+        conteos_hist, _ = np.histogram(muestra, bins=bordes_hist)
+        densidades = conteos_hist / (n * np.diff(bordes_hist))
+        x_pdf = np.linspace(inicio, fin, 301)
+        histograma = {
+            "bordes": bordes_hist.tolist(), "conteos": conteos_hist.tolist(),
+            "densidades": densidades.tolist(),
+            "curva": np.column_stack((x_pdf, dist.pdf(x_pdf))).tolist(),
+        }
+        # Distribucion del estadistico bajo H0; su cola derecha es el rechazo.
+        fin_chi = max(float(chi2.ppf(0.9995, resultado.chi2_gl)), resultado.chi2_obs * 1.12)
+        x_chi = np.unique(np.concatenate((np.linspace(0, fin_chi, 401),
+                                        [resultado.chi2_obs, resultado.chi2_crit])))
+        prueba_grafico = {
+            "curva": np.column_stack((x_chi, chi2.pdf(x_chi, resultado.chi2_gl))).tolist(),
+            "area_rechazo": float(chi2.sf(resultado.chi2_crit, resultado.chi2_gl)),
+        }
         limites = dist.ppf(np.linspace(0, 1, k + 1))
         clases = []
         for i, observada in enumerate(resultado.frecuencias_obs):
@@ -60,6 +82,7 @@ def generar_variables(datos: dict) -> dict:
             "gl": resultado.chi2_gl, "p": resultado.chi2_p_valor, "no_rechaza": resultado.chi2_aprueba,
             "media": resultado.media_empirica, "media_teorica": resultado.media_teorica,
             "varianza": resultado.varianza_empirica, "varianza_teorica": resultado.varianza_teorica,
+            "histograma": histograma, "prueba_grafico": prueba_grafico,
         })
     return {"n": n, "k": k, "alpha": alpha, "semilla": semilla, "generador": "NumPy PCG64",
             "distribuciones": salida}

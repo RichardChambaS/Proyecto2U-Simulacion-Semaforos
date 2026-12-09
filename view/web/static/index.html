@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Demostración interactiva de un cruce semaforizado con simulación de eventos discretos y fórmula de Webster.">
+  <title>Cruce semaforizado · Simulador v1.0</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Simulador de tráfico</span>
+      </div>
+      <span class="version">Versión 1.0</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="page-title">
+      <h1>Cruce semaforizado</h1>
+      <p>Dos vías, una intersección y 24 horas de demanda simulada.</p>
+    </div>
+    <nav class="tabs" aria-label="Vistas del simulador" role="tablist">
+      <button type="button" id="tab-reproducir" role="tab" aria-selected="true" aria-controls="reproducir">Simulación</button>
+      <button type="button" id="tab-comparar" role="tab" aria-selected="false" aria-controls="comparar" tabindex="-1">Comparación y Webster</button>
+      <button type="button" id="tab-variables" role="tab" aria-selected="false" aria-controls="variables" tabindex="-1">Generación de variables</button>
+    </nav>
+
+    <section id="reproducir" role="tabpanel" aria-labelledby="tab-reproducir" class="simulation-layout">
+      <aside class="card configuration">
+        <div class="card-heading">
+          <h2>Parámetros</h2>
+          <p>Los dos planes usan la misma demanda.</p>
+        </div>
+        <form id="configuration">
+          <label class="field full">Escenario
+            <select id="scenario" required disabled>
+              <option value="">Cargando escenarios…</option>
+            </select>
+          </label>
+          <div class="form-row">
+            <label class="field">Tiempo perdido <span class="unit">L · s</span>
+              <input type="number" id="lost" min="0" max="120" step="0.1" value="10" required>
+            </label>
+            <label class="field">Semilla
+              <input type="number" id="seed" min="0" step="1" value="123456789" required>
+            </label>
+          </div>
+          <div class="policies-form">
+            <fieldset class="policy-form">
+              <legend><span class="policy-tag policy-a">A</span> Plan A</legend>
+              <div class="form-row">
+                <label class="field">Ciclo <span class="unit">C · s</span>
+                  <input type="number" id="cycle-a" min="30" max="300" step="0.1" value="90" required>
+                </label>
+                <label class="field">Verde vía 1 <span class="unit">g₁ · s</span>
+                  <input type="number" id="green-a" min="15" max="300" step="0.1" value="40" required>
+                </label>
+              </div>
+              <div class="derived"><span>Verde vía 2 · g₂</span><output id="green2-a">40 s</output></div>
+            </fieldset>
+            <fieldset class="policy-form">
+              <legend><span class="policy-tag policy-b">B</span> Plan B</legend>
+              <div class="form-row">
+                <label class="field">Ciclo <span class="unit">C · s</span>
+                  <input type="number" id="cycle-b" min="30" max="300" step="0.1" value="90" required>
+                </label>
+                <label class="field">Verde vía 1 <span class="unit">g₁ · s</span>
+                  <input type="number" id="green-b" min="15" max="300" step="0.1" value="48" required>
+                </label>
+              </div>
+              <div class="derived"><span>Verde vía 2 · g₂</span><output id="green2-b">32 s</output></div>
+            </fieldset>
+          </div>
+          <details class="demand">
+            <summary>Demanda por franja <span>veh/h</span></summary>
+            <div class="table-scroll">
+              <table class="demand-table">
+                <thead><tr><th>Horario</th><th>Vía 1</th><th>Vía 2</th></tr></thead>
+                <tbody id="demand"></tbody>
+              </table>
+            </div>
+          </details>
+          <div class="form-actions">
+            <button type="submit" class="primary" id="apply" disabled>Aplicar cambios</button>
+            <button type="button" class="text-button" id="restore" disabled>Restaurar ejemplo</button>
+          </div>
+          <p id="form-status" class="form-status" role="status">Preparando la simulación…</p>
+        </form>
+      </aside>
+
+      <div class="run-column">
+        <section class="card run-card" aria-labelledby="run-title">
+          <div class="run-heading">
+            <div><h2 id="run-title">Vista del cruce</h2><p id="run-context">Preparando réplica 1</p></div>
+            <div class="segmented" role="group" aria-label="Plan reproducido">
+              <button type="button" id="view-a" aria-pressed="true" disabled>Plan A</button>
+              <button type="button" id="view-b" aria-pressed="false" disabled>Plan B</button>
+            </div>
+          </div>
+          <div class="stage">
+            <canvas id="intersection" role="img" aria-label="Esquema cenital del cruce modelado"></canvas>
+            <div class="stage-clock">
+              <span class="clock-label">Hora simulada</span>
+              <strong id="clock">17:00:00</strong>
+            </div>
+            <div class="stage-phase">
+              <span id="phase-dot" class="phase-dot"></span>
+              <div><strong id="phase">Cargando</strong><small id="phase-left"></small></div>
+            </div>
+          </div>
+          <div class="run-vitals">
+            <div><span class="dot via-1"></span><span>Cola vía 1</span><strong id="queue-a">—</strong></div>
+            <div><span class="dot via-2"></span><span>Cola vía 2</span><strong id="queue-b">—</strong></div>
+            <div><span>Atendidos hasta ahora</span><strong id="served">—</strong></div>
+          </div>
+          <div class="player">
+            <div class="player-buttons">
+              <button type="button" class="primary play" id="play" disabled>Reproducir</button>
+              <button type="button" class="secondary" id="restart" disabled>Reiniciar</button>
+              <button type="button" class="secondary" id="step" disabled>Siguiente evento</button>
+            </div>
+            <label class="speed">Velocidad
+              <select id="speed">
+                <option value="0.5">0,5×</option>
+                <option value="1">1×</option>
+                <option value="5" selected>5×</option>
+                <option value="20">20×</option>
+              </select>
+            </label>
+          </div>
+          <div class="timeline">
+            <label for="time">Línea de tiempo</label>
+            <input id="time" type="range" min="0" max="86400" step="1" value="61200" disabled>
+            <div class="timeline-labels"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+            <div class="timeline-footer">
+              <div class="quick-jumps" aria-label="Saltar a un tramo">
+                <button type="button" class="text-button" data-jump="25200" disabled>Ir a 07:00</button>
+                <button type="button" class="text-button" data-jump="61200" disabled>Ir a 17:00</button>
+              </div>
+              <p id="event">Esperando réplica</p>
+            </div>
+          </div>
+        </section>
+        <section class="card chart-card">
+          <div class="card-heading">
+            <h2>Evolución de las colas</h2>
+            <p id="queue-context">Tramo de 10 minutos del plan activo</p>
+          </div>
+          <div class="legend"><span><i class="dot via-1"></i> Vía 1</span><span><i class="dot via-2"></i> Vía 2</span><span><i class="cursor-key"></i> Reloj</span></div>
+          <canvas class="plot" id="queue-plot" role="img" aria-label="Longitud escalonada de la cola de cada vía, en vehículos"></canvas>
+          <p id="run-delay" class="plot-caption"></p>
+        </section>
+      </div>
+    </section>
+
+    <section id="comparar" role="tabpanel" aria-labelledby="tab-comparar" class="comparison-layout" hidden>
+      <section class="card comparison-card">
+        <div class="comparison-header">
+          <div class="card-heading"><h2>Comparar planes A y B</h2><p id="compare-context">Los dos planes reciben las mismas llegadas en cada réplica.</p></div>
+          <form id="estimate-form" class="estimate-form">
+            <label class="field">Réplicas
+              <select id="replicas"><option>5</option><option>10</option><option>20</option><option>50</option><option selected>100</option></select>
+            </label>
+            <button class="primary" id="estimate" type="submit" disabled>Calcular comparación</button>
+          </form>
+        </div>
+        <p id="compare-status" class="compare-status" role="status">Preparando las políticas…</p>
+        <div class="table-scroll">
+          <table class="metrics">
+            <thead><tr><th scope="col">Indicador</th><th scope="col"><span class="policy-tag policy-a">A</span> Plan A</th><th scope="col"><span class="policy-tag policy-b">B</span> Plan B</th></tr></thead>
+            <tbody id="metrics"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card chart-card compare-chart">
+        <div class="comparison-header">
+          <div class="card-heading"><h2>Colas con las mismas llegadas</h2><p>Réplica 1 de ambos planes · vehículos en espera</p></div>
+          <div class="chart-options">
+            <label class="field">Vía
+              <select id="compare-lane"><option value="1">Vía 1</option><option value="2">Vía 2</option></select>
+            </label>
+            <label class="field">Franja
+              <select id="compare-range">
+                <option value="morning">07:00 a 09:00</option>
+                <option value="evening" selected>17:00 a 19:00</option>
+                <option value="day">Día completo</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="legend"><span><i class="dot chart-a"></i> Plan A</span><span><i class="dot chart-b"></i> Plan B</span></div>
+        <canvas class="plot" id="compare-plot" role="img" aria-label="Colas de los planes A y B para la vía y la franja seleccionadas"></canvas>
+        <p id="capacity" class="capacity"></p>
+      </section>
+
+      <section class="card webster-card">
+        <div class="card-heading">
+          <h2>Referencia de Webster</h2>
+          <p>Calibración con demanda constante y por debajo de la saturación.</p>
+        </div>
+        <div class="webster-grid">
+          <div class="formula">
+            <dl id="webster-inputs"></dl>
+            <p id="webster-y" class="formula-line"></p>
+            <p class="equation"><span>C<sub>w</sub> =</span><span class="fraction"><span>1,5 L + 5</span><span>1 − Y</span></span></p>
+            <p class="formula-line" id="webster-c"></p>
+            <p id="webster-result"></p>
+          </div>
+          <div class="webster-chart">
+            <div class="legend"><span><i class="dot chart-a"></i> Webster</span><span><i class="dot chart-b"></i> Simulación</span></div>
+            <canvas class="plot" id="webster-plot" role="img" aria-label="Demora por vehículo en segundos frente al ciclo en segundos, para Webster y simulación"></canvas>
+            <p id="webster-note">Demora media (s/vehículo) según el ciclo (s).</p>
+          </div>
+        </div>
+      </section>
+    </section>
+    <section id="variables" role="tabpanel" aria-labelledby="tab-variables" class="variables-layout" hidden>
+      <section class="card variables-card">
+        <div class="card-heading"><h2>Transformada inversa y prueba chi-cuadrado</h2>
+          <p>PCG64 genera U entre 0 y 1. La función inversa X = F⁻¹(U) lo convierte en un tiempo en segundos.</p>
+        </div>
+        <p class="variables-note">Este experimento usa las distribuciones base del simulador y una muestra nueva reproducible, independiente de los planes A y B. La exponencial genera candidatos de llegada; la uniforme y la triangular modelan la descarga.</p>
+        <form id="variables-form" class="variables-controls">
+          <label class="field">Muestra por distribución<input id="variables-n" type="number" min="100" max="100000" step="1" value="20000" required></label>
+          <label class="field">Semilla base<input id="variables-seed" type="number" min="0" max="4294967295" step="1" value="123456789" required></label>
+          <label class="field">Clases chi-cuadrado (k)<input id="variables-k" type="number" min="5" max="30" step="1" value="10" required></label>
+          <label class="field">Significancia (α)<select id="variables-alpha"><option value="0.01">0,01</option><option value="0.05" selected>0,05</option><option value="0.10">0,10</option></select></label>
+          <button type="submit" id="variables-generate" class="primary">Generar y evaluar</button>
+        </form>
+        <p id="variables-status" role="status" class="form-status">Pulsa Generar y evaluar para obtener una muestra.</p>
+        <p class="variables-note">H₀: la muestra sigue la distribución indicada. Se usan clases de igual probabilidad (sus anchos pueden variar), E = n/k ≥ 5 y gl = k − 1; los parámetros son fijados, no estimados con la muestra. χ² = Σ(O − E)²/E. Si p ≥ α, no se rechaza H₀. Esto no prueba independencia ni garantiza el ajuste de todas las muestras.</p>
+      </section>
+      <div id="variables-results" class="variables-results"></div>
+    </section>
+  </main>
+</body>
+</html>
