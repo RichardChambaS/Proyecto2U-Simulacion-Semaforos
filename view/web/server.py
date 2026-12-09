@@ -18,6 +18,7 @@ ARCHIVOS = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/graphics.js": ("graphics.js", "text/javascript; charset=utf-8"),
     "/variables.js": ("variables.js", "text/javascript; charset=utf-8"),
+    "/variables_charts.js": ("variables_charts.js", "text/javascript; charset=utf-8"),
 }
 
 
